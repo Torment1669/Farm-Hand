@@ -314,6 +314,24 @@ check(gearBtn ~= nil, "gear button exists")
 SlashCmdList.FARMHAND("reset")
 check(f.w == 560 and f.h == 560 and ns.db.size == nil, "reset restores default size")
 
+-- manual start: the clock runs before any loot, and loot joins that session
+check(f.startBtn.shown and f.empty.text:find("Start session"), "Start session button when no session")
+f.tabCur.scripts.OnClick(f.tabCur)
+f.startBtn.scripts.OnClick(f.startBtn)
+local m = ns.char.current
+check(m and m.manual and next(m.items) == nil and m.gold == 0, "manual session starts empty")
+check(not f.startBtn.shown and f.endBtn.shown and f.empty.text == "Nothing looted yet.", "session view after manual start")
+tick(1); for _ = 1, 600 do tick(1) end
+check(math.abs(m.played - 600) < 1.01, "time counts before first loot: " .. m.played)
+SlashCmdList.FARMHAND("start")
+check(ns.char.current == m, "/farm start doesn't replace a running session")
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(12811) .. ".")
+check(m.items[12811] and m.items[12811].count == 1, "first loot joins the manual session")
+local _, _, tot, ph = ns.Totals(m)
+check(tot == 2000 and math.abs(ph - 12000) < 25, "gold per hour includes the time before first loot: " .. ph)
+SlashCmdList.FARMHAND("end"); acceptPopup("FARMHAND_END_SESSION")
+check(f.startBtn.shown, "Start session button back after ending")
+
 -- next loot starts a fresh session
 fire("LOOT_OPENED")
 fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. ".")

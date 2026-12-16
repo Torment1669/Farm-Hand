@@ -10,7 +10,7 @@ local view = { tab = "current", detail = nil } -- detail: index into history
 -- ------------------------------------------------------------------ popups
 
 StaticPopupDialogs["FARMHAND_END_SESSION"] = {
-    text = "End this session and save it to History?\nA new session starts with your next loot.",
+    text = "End this session and save it to History?\nA new one starts when you click Start session or loot something.",
     button1 = "End and save",
     button2 = "Keep going",
     OnAccept = function() ns.EndSession() end,
@@ -521,6 +521,8 @@ local function Build()
     f.pauseBtn:SetPoint("BOTTOMLEFT", 14, 12)
     f.endBtn = button(f, 120, "End session", function() StaticPopup_Show("FARMHAND_END_SESSION") end)
     f.endBtn:SetPoint("BOTTOMRIGHT", -24, 12)
+    f.startBtn = button(f, 140, "Start session", function() ns.StartSession() end)
+    f.startBtn:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
     f.backBtn = button(f, 100, "Back", function() view.detail = nil; ns.RefreshUI() end)
     f.backBtn:SetPoint("BOTTOMLEFT", 14, 12)
     f.delBtn = button(f, 120, "Delete", function()
@@ -604,7 +606,7 @@ function ns.RefreshUI(timeOnly)
     end
     f.tabCur:SetSelected(view.tab == "current")
     f.tabHis:SetSelected(view.tab == "history")
-    for _, b in ipairs({ f.pauseBtn, f.endBtn, f.backBtn, f.delBtn }) do b:Hide() end
+    for _, b in ipairs({ f.pauseBtn, f.endBtn, f.backBtn, f.delBtn, f.startBtn }) do b:Hide() end
     f.session = nil
 
     if view.tab == "current" then
@@ -618,7 +620,8 @@ function ns.RefreshUI(timeOnly)
             f.hdr:Hide()
             placeScroll(f, -56)
             ListBuilder(f.list).finish()
-            f.empty:SetText("No session running.\n\nA new session starts with your next loot.")
+            f.empty:SetText("No session running.\n\nClick Start session to start the clock now,\nor one starts with your next loot.")
+            f.startBtn:Show()
         end
     elseif view.detail and ns.char.history[view.detail] then
         ShowSession(f, ns.char.history[view.detail], true)

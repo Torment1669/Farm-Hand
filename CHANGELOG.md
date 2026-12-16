@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.3
+
+- **Start session** button (and `/farm start`) when no session is running, so the clock and gold per hour start before your first loot, for example when you begin travelling to a farm spot. Looting without starting still starts a session automatically.
+
 ## v0.1.2
 
 - Text no longer spills out of the totals tiles in a small window. Below 560 pixels wide the tiles stack 2 x 2, and every label and value is capped to its tile.

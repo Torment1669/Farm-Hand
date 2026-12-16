@@ -148,6 +148,18 @@ function ns.EndSession()
     if ns.RefreshUI then ns.RefreshUI() end
 end
 
+-- Start a session by hand so time (and gold per hour) counts before the first loot.
+function ns.StartSession()
+    if ns.char.current then
+        ns.Print(("session \"%s\" is already running."):format(ns.SessionName(ns.char.current)))
+        return
+    end
+    local s = ns.NewSession()
+    s.manual = true
+    ns.Print("session started. Time is counting.")
+    if ns.RefreshUI then ns.RefreshUI() end
+end
+
 function ns.TogglePause()
     local s = ns.Current(true)
     s.paused = not s.paused
@@ -182,6 +194,8 @@ SlashCmdList.FARMHAND = function(msg)
     msg = ((msg or ""):match("^%s*(.-)%s*$")):lower()
     if msg == "" then
         ns.Toggle()
+    elseif msg == "start" then
+        ns.StartSession()
     elseif msg == "end" then
         if ns.char.current then StaticPopup_Show("FARMHAND_END_SESSION") else ns.Print("no session running.") end
     elseif msg == "pause" or msg == "resume" then
@@ -201,6 +215,7 @@ SlashCmdList.FARMHAND = function(msg)
         ns.Print(("background opacity %d%%"):format(math.floor((ns.db.opacity or 0.75) * 100 + 0.5)))
     else
         ns.Print("/farm - open or close the window")
+        ns.Print("/farm start - start a session now, before your first loot")
         ns.Print("/farm end - end the session and save it to history")
         ns.Print("/farm pause - pause or resume recording")
         ns.Print("/farm minimap - show or hide the minimap button")
@@ -220,7 +235,7 @@ function Farmhand_OnAddonCompartmentEnter(_, button)
         GameTooltip:AddDoubleLine("Total", ns.Money(total), 0.7, 0.7, 0.7, 1, 1, 1)
         GameTooltip:AddDoubleLine("Per hour", ns.Money(per), 0.7, 0.7, 0.7, 1, 1, 1)
     else
-        GameTooltip:AddLine("No session running.", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("No session running. /farm start to begin.", 0.7, 0.7, 0.7)
     end
     GameTooltip:Show()
 end

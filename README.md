@@ -14,7 +14,7 @@ Each character has its own session and its own history.
 ## Using it
 
 - Open with `/farm`, the minimap button, or the addon compartment.
-- A session starts with your first loot. The name defaults to the zone you earned most in. Click the name to rename it.
+- Click **Start session** (or `/farm start`) to start the clock straight away, or a session starts by itself with your first loot. The name defaults to the zone you earned most in. Click the name to rename it.
 - **Pause** stops recording loot and time without ending the session.
 - **End session** asks for confirmation, then saves the session to **History**. Click a past session to see what dropped, or right-click it to delete it.
 - Group the list by **Item** or **Where it dropped**, and filter by quality.
@@ -24,6 +24,7 @@ Each character has its own session and its own history.
 | Command | What it does |
 |---|---|
 | `/farm` | Open or close the window |
+| `/farm start` | Start a session now, before your first loot |
 | `/farm end` | End the session and save it to history |
 | `/farm pause` | Pause or resume recording |
 | `/farm minimap` | Show or hide the minimap button |
