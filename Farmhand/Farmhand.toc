@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: Farmhand
+## Notes: Loot tracking that lasts across log-offs until you end the session yourself. Items, gold, vendor value, gold per hour and where it dropped, with a session history.
+## Author: Torment1669
+## Version: @project-version@
+## SavedVariables: FarmhandDB
+## SavedVariablesPerCharacter: FarmhandCharDB
+## IconTexture: Interface\Icons\INV_Misc_Bag_10
+## AddonCompartmentFunc: Farmhand_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: Farmhand_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: Farmhand_OnAddonCompartmentLeave
+
+Core.lua
+Tracker.lua
+UI.lua
+Minimap.lua

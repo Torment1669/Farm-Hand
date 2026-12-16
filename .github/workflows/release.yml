@@ -1,0 +1,53 @@
+name: Release
+
+# Builds the addon zip and publishes a GitHub release for the version in VERSION
+# (tag v<VERSION>), when the addon changes on main or a v* tag is pushed.
+# WowUp installs and updates from these releases. Bump VERSION to ship a new one.
+on:
+  push:
+    branches: [main]
+    paths: ["Farmhand/**", "VERSION", ".github/workflows/release.yml"]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)release, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Test addon
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+          lua5.1 tools/test_addon.lua
+
+      - name: Package
+        id: pkg
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            if [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; else TAG="v$(tr -d ' \n' < VERSION)"; fi
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "zip=$(bash tools/package.sh "$TAG")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pkg.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.pkg.outputs.zip }}" --clobber
+          else
+            gh release create "$TAG" "${{ steps.pkg.outputs.zip }}" --target "$GITHUB_SHA" \
+              --title "Farmhand $TAG" --notes-file CHANGELOG.md
+          fi

@@ -1,0 +1,268 @@
+-- Offline test: loads Farmhand with a stubbed WoW API and plays through a farming session.
+-- Run from the repo root:  lua5.1 tools/test_addon.lua
+local failures = 0
+local function check(cond, msg)
+    if not cond then
+        failures = failures + 1
+        io.stderr:write("FAIL: " .. msg .. "\n")
+    end
+end
+
+-- ------------------------------------------------------------ mock widgets
+local Mock, methods, allObjects = {}, {}, {}
+Mock.__index = function(t, k)
+    if methods[k] then return methods[k] end
+    if type(k) == "string" and k:match("^[A-Z]") then return function() return nil end end
+    return nil
+end
+local function newObj(kind, name)
+    local o = setmetatable({ __kind = kind, scripts = {}, events = {}, shown = true, w = 0, h = 0, text = "" }, Mock)
+    allObjects[#allObjects + 1] = o
+    if name then _G[name] = o end
+    return o
+end
+function methods:SetSize(w, h) self.w, self.h = w, h end
+function methods:SetWidth(w) self.w = w end
+function methods:SetHeight(h) self.h = h end
+function methods:GetWidth() return self.w end
+function methods:SetScript(k, fn) self.scripts[k] = fn end
+function methods:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
+function methods:Hide() self.shown = false end
+function methods:SetShown(v) if v then self:Show() else self:Hide() end end
+function methods:IsShown() return self.shown end
+function methods:SetText(t) self.text = t end
+function methods:GetText() return self.text end
+function methods:CreateFontString() return newObj("FontString") end
+function methods:CreateTexture() return newObj("Texture") end
+function methods:GetFontString() local fs = rawget(self, "fs") or newObj("FontString"); rawset(self, "fs", fs); return fs end
+function methods:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+function methods:SetTexture(t) self.texture = t end
+function methods:RegisterEvent(e) self.events[e] = true end
+function methods:AddLine(t) self.lines = self.lines or {}; table.insert(self.lines, t) end
+function methods:AddDoubleLine(a, b) self.lines = self.lines or {}; table.insert(self.lines, tostring(a) .. " || " .. tostring(b)) end
+function methods:SetOwner() self.lines = {} end
+function methods:SetHyperlink(l) self.lines = { l } end
+
+function CreateFrame(kind, name, parent, template)
+    local o = newObj(kind, name)
+    if template == "BasicFrameTemplateWithInset" then o.TitleText = newObj("FontString") end
+    return o
+end
+local function fire(event, ...)
+    for _, o in ipairs(allObjects) do
+        if o.events[event] and o.scripts.OnEvent then o.scripts.OnEvent(o, event, ...) end
+    end
+end
+
+-- ------------------------------------------------------------ mock API
+UIParent, Minimap, GameTooltip = newObj("Frame"), newObj("Frame"), newObj("GameTooltip")
+Minimap.w = 140
+UISpecialFrames, StaticPopupDialogs = {}, {}
+tinsert = table.insert
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+local now = 1000
+function GetTime() return now end
+local clock = 1765900000
+function time() return clock end
+date = os.date
+local tickers = {}
+C_Timer = { After = function(_, fn) fn() end, NewTicker = function(_, fn) table.insert(tickers, fn) end }
+ITEM_QUALITY_COLORS = { [1] = { r = 1, g = 1, b = 1 }, [3] = { r = 0, g = 0.44, b = 0.87 } }
+LOOT_ITEM_SELF = "You receive loot: %s."
+LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+local zone = "Eastern Plaguelands"
+function GetInstanceInfo() return zone, "none" end
+function GetRealZoneText() return zone end
+local target = nil
+function UnitExists(u) return u == "target" and target ~= nil end
+function UnitIsDead(u) return u == "target" and target ~= nil end
+function UnitName(u) return target end
+local afk = false
+function UnitIsAFK() return afk end
+local money = 50000
+function GetMoney() return money end
+local lootSlots = {}
+function GetNumLootItems() return #lootSlots end
+function GetLootSlotLink(i) return lootSlots[i] and lootSlots[i].link end
+function GetLootSlotInfo(i) return "tex", "name", lootSlots[i] and lootSlots[i].count end
+function GetLootSourceInfo() return "Creature-0-1-2-3-4-5" end
+function IsModifiedClick() return false end
+local secret = {}
+function issecretvalue(v) return secret[v] == true end
+local popups = {}
+function StaticPopup_Show(which, a, b, data)
+    local d = StaticPopupDialogs[which]
+    local dlg = { data = data, EditBox = newObj("EditBox") }
+    if d.OnShow then d.OnShow(dlg, data) end
+    popups[which] = dlg
+    return dlg
+end
+local function acceptPopup(which) local d = popups[which]; StaticPopupDialogs[which].OnAccept(d, d.data) end
+
+-- items: id -> name, quality, icon, sell price
+local ITEMS = {
+    [14047] = { "Runecloth", 1, "Interface\\Icons\\cloth", 25 },
+    [13446] = { "Major Healing Potion", 1, "Interface\\Icons\\potion", 0 },
+    [12811] = { "Righteous Orb", 2, "Interface\\Icons\\orb", 2000 },
+    [18000] = { "Uncached Thing", nil, nil, nil },
+}
+local function link(id) return ("|cffffffff|Hitem:%d::::::::60:::::|h[%s]|h|r"):format(id, ITEMS[id][1]) end
+C_Item = {
+    GetItemInfo = function(x)
+        local id = type(x) == "number" and x or tonumber(tostring(x):match("item:(%d+)"))
+        local v = ITEMS[id]
+        if not v or not v[4] then return nil end
+        return v[1], link(id), v[2], 60, 0, "", "", 20, "", v[3], v[4]
+    end,
+    GetItemIconByID = function(id) return ITEMS[id] and ITEMS[id][3] end,
+}
+local printed = {}
+local print_orig = print
+function print(...) table.insert(printed, table.concat({ ... }, " ")) end
+SlashCmdList = {}
+local function tick(sec) now = now + sec; for _, fn in ipairs(tickers) do fn() end end
+
+-- ------------------------------------------------------------ load
+local function loadAddon()
+    allObjects = {}
+    tickers = {}
+    local ns = {}
+    local toc = io.open("Farmhand/Farmhand.toc"):read("*a")
+    for file in toc:gmatch("\n([%w_]+%.lua)") do
+        assert(loadfile("Farmhand/" .. file))("Farmhand", ns)
+    end
+    fire("PLAYER_LOGIN")
+    return ns
+end
+
+local ns = loadAddon()
+check(ns.char.current == nil, "no session before any loot")
+
+-- loot a mob: open window, gold, two items
+target = "Scourge Warrior"
+lootSlots = { { link = link(14047), count = 3 }, { link = link(12811), count = 1 } }
+fire("LOOT_OPENED")
+money = money + 1234; fire("PLAYER_MONEY")
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. "x3.")
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(12811) .. ".")
+fire("LOOT_CLOSED")
+target = nil
+local s = ns.char.current
+check(s ~= nil, "session starts with first loot")
+check(s.gold == 1234, "gold looted recorded: " .. tostring(s and s.gold))
+check(s.items[14047] and s.items[14047].count == 3, "stack of 3 runecloth")
+check(s.items[14047].where["Eastern Plaguelands|Scourge Warrior"] == 3, "where = zone + mob")
+check(s.items[12811].count == 1, "righteous orb")
+
+-- money not from looting (e.g. quest reward / vendor) is ignored
+now = now + 10
+money = money + 50000; fire("PLAYER_MONEY")
+check(s.gold == 1234, "non-loot money ignored")
+
+-- other players' loot messages are ignored
+fire("CHAT_MSG_LOOT", "Bob receives loot: " .. link(14047) .. ".")
+check(s.items[14047].count == 3, "other players' loot ignored")
+
+-- loot during a boss encounter: chat message is secret, use the loot window slot
+zone = "Stratholme"
+target = "Baron Rivendare"
+lootSlots = { { link = link(12811), count = 2 } }
+fire("LOOT_OPENED")
+fire("LOOT_SLOT_CLEARED", 1)
+local secretMsg = "SECRET-MESSAGE"
+secret[secretMsg] = true
+fire("CHAT_MSG_LOOT", secretMsg)
+fire("LOOT_CLOSED")
+check(s.items[12811].count == 3, "secret chat falls back to looted slot: " .. s.items[12811].count)
+check(s.items[12811].where["Stratholme|Baron Rivendare"] == 2, "secret loot keeps its source")
+
+-- uncached item: counted, value unknown
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(18000) .. ".")
+check(s.items[18000] and s.items[18000].count == 1, "uncached item recorded")
+
+-- time: 2 hours played, 10 minutes AFK not counted, pause stops time and loot
+tick(1)
+local base = s.played
+for _ = 1, 7200 do tick(1) end
+check(math.abs(s.played - base - 7200) < 0.01, "played time counts while logged in: " .. s.played)
+afk = true; for _ = 1, 600 do tick(1) end; afk = false
+check(math.abs(s.played - base - 7200) < 0.01, "AFK time not counted")
+ns.TogglePause()
+for _ = 1, 100 do tick(1) end
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. ".")
+check(s.items[14047].count == 3 and math.abs(s.played - base - 7200) < 0.01, "pause stops loot and time")
+ns.TogglePause()
+
+-- totals: gold 1234 + runecloth 3*25 + orb 3*2000 = 7309; per hour over ~2h
+local gold, value, total, per = ns.Totals(s)
+check(gold == 1234 and value == 6075 and total == 7309, ("totals %d %d %d"):format(gold, value, total))
+check(per > 3600 and per < 3700, "gold per hour about 3650: " .. per)
+check(ns.SessionName(s) == "Stratholme farm", "auto name from best zone: " .. ns.SessionName(s))
+
+-- log off and back on: the session survives
+local saved = FarmhandCharDB
+ns = loadAddon()
+check(ns.char == saved and ns.char.current == s, "session survives relog")
+check(s.logins == 2, "login counted: " .. tostring(s.logins))
+
+-- UI
+SlashCmdList.FARMHAND("")
+local f = ns.frame
+check(f and f:IsShown(), "window opens")
+check(f.mTotal.value.text:find("73s"), "total metric shown: " .. f.mTotal.value.text)
+check(f.state.text:find("Recording"), "recording state")
+local visible = 0
+for _, r in ipairs(f.list.rows) do if r.shown then visible = visible + 1 end end
+if visible ~= 3 then for i, r in ipairs(f.list.rows) do io.stderr:write(i, " ", tostring(r.shown), " ", r.name.text, "\n") end end
+check(visible == 3, "3 item rows, got " .. visible)
+check(f.list.rows[1].name.text == "Righteous Orb", "sorted by value: " .. f.list.rows[1].name.text)
+f.gWhere.scripts.OnClick(f.gWhere)
+local headers = 0
+for _, r in ipairs(f.list.rows) do if r.shown and r.header.text ~= "" then headers = headers + 1 end end
+check(headers == 2, "two zone headers when grouped by where, got " .. headers)
+f.qBtn.scripts.OnClick(f.qBtn) -- Uncommon and up
+visible = 0
+for _, r in ipairs(f.list.rows) do if r.shown and r.header.text == "" then visible = visible + 1 end end
+check(visible == 2, "quality filter leaves the orb in two zones, got " .. visible)
+ns.char.minQuality, ns.char.groupBy = 0, "item"
+ns.RefreshUI()
+
+-- tooltip on a row lists where it dropped
+local row = f.list.rows[1]
+row.scripts.OnEnter(row)
+check(table.concat(GameTooltip.lines, "\n"):find("Baron Rivendare %- Stratholme"), "row tooltip shows sources")
+
+-- rename
+local dlg = StaticPopup_Show("FARMHAND_RENAME", nil, nil, s)
+dlg.EditBox.text = "Strat with Bob"
+acceptPopup("FARMHAND_RENAME")
+check(ns.SessionName(s) == "Strat with Bob", "rename")
+
+-- end session
+SlashCmdList.FARMHAND("end")
+acceptPopup("FARMHAND_END_SESSION")
+check(ns.char.current == nil and #ns.char.history == 1, "session archived")
+check(ns.char.history[1].name == "Strat with Bob" and ns.char.history[1].ended, "history keeps name and end time")
+check(f.empty.text:find("No session running"), "current tab empty after ending")
+
+-- history tab, detail, delete
+f.tabHis.scripts.OnClick(f.tabHis)
+check(f.list.rows[1].shown and f.list.rows[1].name.text == "Strat with Bob", "history row")
+f.list.rows[1].scripts.OnClick(f.list.rows[1], "LeftButton")
+check(f.backBtn.shown and f.nameText.text == "Strat with Bob" and f.state.text:find("Ended"), "history detail view")
+f.backBtn.scripts.OnClick(f.backBtn)
+f.list.rows[1].scripts.OnClick(f.list.rows[1], "RightButton")
+acceptPopup("FARMHAND_DELETE")
+check(#ns.char.history == 0, "history entry deleted")
+
+-- next loot starts a fresh session
+fire("LOOT_OPENED")
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. ".")
+check(ns.char.current and ns.char.current ~= s and ns.char.current.items[14047].count == 1, "new session on next loot")
+
+SlashCmdList.FARMHAND("help")
+SlashCmdList.FARMHAND("minimap")
+Farmhand_OnAddonCompartmentEnter(nil, Minimap)
+
+print_orig(failures == 0 and "all checks passed" or (failures .. " check(s) failed"))
+os.exit(failures == 0 and 0 or 1)
