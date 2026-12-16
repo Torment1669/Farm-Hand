@@ -4,10 +4,10 @@ ns.name = ADDON
 
 local HISTORY_MAX = 100
 ns.QUALITY_FILTERS = {
-    { value = 0, text = "All qualities" },
-    { value = 2, text = "Uncommon and up" },
-    { value = 3, text = "Rare and up" },
-    { value = 4, text = "Epic and up" },
+    { value = 0, text = "All qualities", short = "All" },
+    { value = 2, text = "Uncommon and up", short = "Uncommon+" },
+    { value = 3, text = "Rare and up", short = "Rare+" },
+    { value = 4, text = "Epic and up", short = "Epic+" },
 }
 
 local CHAR_DEFAULTS = { current = nil, history = {}, groupBy = "item", minQuality = 0, tab = "current" }

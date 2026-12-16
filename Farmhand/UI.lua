@@ -1,7 +1,7 @@
 -- Farmhand: main window with the current session, history and session details.
 local _, ns = ...
 
-local W, H = 470, 540
+local W, H = 560, 560
 local ROW_H = 30
 local DEFAULT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
@@ -86,11 +86,16 @@ local function metric(parent, label, x, w)
     box:SetPoint("TOPLEFT", x, -64)
     box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
     box:SetBackdropColor(1, 1, 1, 0.05)
-    local l = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    l:SetPoint("TOPLEFT", 6, -5)
-    l:SetText(label)
+    box.label = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    box.label:SetPoint("TOPLEFT", 6, -5)
+    box.label:SetText(label)
     box.value = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     box.value:SetPoint("BOTTOMLEFT", 6, 6)
+    -- keep both lines inside the tile; anything too long ends in "..."
+    for _, fs in ipairs({ box.label, box.value }) do
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+    end
     return box
 end
 
@@ -286,11 +291,53 @@ local function savePosition(self)
     ns.db.point = { p, rp, x, y }
 end
 
+local WIDE = 560    -- below this the totals go 2 x 2
+local NARROW = 470  -- below this the controls use short labels
+
+local function qualityLabel()
+    for _, q in ipairs(ns.QUALITY_FILTERS) do
+        if q.value == (ns.char.minQuality or 0) then
+            return (ns.frame and ns.frame.narrow) and q.short or q.text
+        end
+    end
+    return ""
+end
+
 -- Re-fit everything that depends on the window's width.
 local function Layout(f)
     local w = f:GetWidth() or W
-    local mw = (w - 24 - 3 * 6) / 4
-    for _, m in ipairs({ f.mGold, f.mItems, f.mTotal, f.mHour }) do m:SetWidth(mw) end
+    local cols = w >= WIDE and 4 or 2
+    local rows = 4 / cols
+    local mw = (w - 24 - (cols - 1) * 6) / cols
+    for i, m in ipairs({ f.mGold, f.mItems, f.mTotal, f.mHour }) do
+        local r, c = math.floor((i - 1) / cols), (i - 1) % cols
+        m:ClearAllPoints()
+        m:SetPoint("TOPLEFT", f.hdr, "TOPLEFT", c * (mw + 6), -40 - r * 46)
+        m:SetWidth(mw)
+        m.label:SetWidth(mw - 12)
+        m.value:SetWidth(mw - 12)
+    end
+    local controlsY = -40 - rows * 46 + 4
+    f.groupLabel:ClearAllPoints()
+    f.groupLabel:SetPoint("TOPLEFT", f.hdr, "TOPLEFT", 2, controlsY - 5)
+    f.qBtn:ClearAllPoints()
+    f.qBtn:SetPoint("TOPRIGHT", f.hdr, "TOPRIGHT", 0, controlsY)
+    f.hdrHeight = -controlsY + 26
+    f.hdr:SetHeight(f.hdrHeight)
+
+    f.narrow = w < NARROW
+    f.gWhere:SetText(f.narrow and "Where" or "Where it dropped")
+    f.gWhere:SetWidth(f.narrow and 64 or 120)
+    f.gItem:SetWidth(f.narrow and 48 or 60)
+    f.qBtn:SetWidth(f.narrow and 96 or 130)
+    f.qBtn:SetText(qualityLabel())
+    f.pauseBtn:SetWidth(f.narrow and 84 or 100)
+    f.endBtn:SetWidth(f.narrow and 100 or 120)
+    if f.session and f.hdr:IsShown() then
+        f.scroll:ClearAllPoints()
+        f.scroll:SetPoint("TOPLEFT", 14, -52 - f.hdrHeight)
+        f.scroll:SetPoint("BOTTOMRIGHT", -32, 44)
+    end
     f.list.content:SetWidth(math.max(100, w - 56))
     f.empty:SetWidth(math.max(100, w - 80))
     f.nameBtn:SetWidth(math.max(120, w - 24 - 110))
@@ -443,15 +490,10 @@ local function Build()
     f.mItems = metric(hdr, "Item vendor value", mw + 6, mw)
     f.mTotal = metric(hdr, "Total", 2 * (mw + 6), mw)
     f.mHour = metric(hdr, "Gold per hour", 3 * (mw + 6), mw)
-    for _, m in ipairs({ f.mGold, f.mItems, f.mTotal, f.mHour }) do m:ClearAllPoints() end
-    f.mGold:SetPoint("TOPLEFT", 0, -40)
-    f.mItems:SetPoint("LEFT", f.mGold, "RIGHT", 6, 0)
-    f.mTotal:SetPoint("LEFT", f.mItems, "RIGHT", 6, 0)
-    f.mHour:SetPoint("LEFT", f.mTotal, "RIGHT", 6, 0)
 
     local gl = hdr:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    gl:SetPoint("TOPLEFT", 2, -94)
     gl:SetText("Group by")
+    f.groupLabel = gl
     f.gItem = button(hdr, 60, "Item", function() ns.char.groupBy = "item"; ns.RefreshUI() end)
     f.gItem:SetPoint("LEFT", gl, "RIGHT", 6, 0)
     f.gWhere = button(hdr, 120, "Where it dropped", function() ns.char.groupBy = "where"; ns.RefreshUI() end)
@@ -462,7 +504,6 @@ local function Build()
         ns.char.minQuality = list[idx % #list + 1].value
         ns.RefreshUI()
     end)
-    f.qBtn:SetPoint("TOPRIGHT", hdr, "TOPRIGHT", 0, -89)
 
     -- scrolling list, shared by session items and history
     local scroll = CreateFrame("ScrollFrame", "FarmhandScroll", f, "UIPanelScrollFrameTemplate")
@@ -544,10 +585,8 @@ local function ShowSession(f, s, readonly)
     f.mHour.value:SetText(ns.Money(per))
     f.gItem:SetSelected(ns.char.groupBy ~= "where")
     f.gWhere:SetSelected(ns.char.groupBy == "where")
-    for _, q in ipairs(ns.QUALITY_FILTERS) do
-        if q.value == (ns.char.minQuality or 0) then f.qBtn:SetText(q.text) end
-    end
-    placeScroll(f, -52 - 116)
+    f.qBtn:SetText(qualityLabel())
+    placeScroll(f, -52 - (f.hdrHeight or 116))
     local n = FillSessionList(f.list, s)
     f.empty:SetText(n == 0 and "Nothing looted yet." or "")
 end

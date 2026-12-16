@@ -36,6 +36,14 @@ function methods:CreateFontString() return newObj("FontString") end
 function methods:CreateTexture() return newObj("Texture") end
 function methods:GetFontString() local fs = rawget(self, "fs") or newObj("FontString"); rawset(self, "fs", fs); return fs end
 function methods:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+function methods:SetPoint(...) self.pointArgs = { ... } end
+function methods:GetPointArgs()
+    local a = self.pointArgs or {}
+    -- normalise SetPoint(point, relTo, relPoint, x, y) and SetPoint(point, x, y)
+    if type(a[2]) == "number" then return a[1], nil, a[1], a[2], a[3] end
+    return a[1], a[2], a[3], a[4], a[5]
+end
+function methods:ClearAllPoints() self.pointArgs = nil end
 function methods:SetTexture(t) self.texture = t end
 function methods:SetNormalTexture(t) self.normal = t end
 function methods:RegisterEvent(e) self.events[e] = true end
@@ -247,6 +255,20 @@ check(ns.db.opacity == 0.1, "opacity clamped to 10%")
 f:SetSize(700, 620)
 f.scripts.OnSizeChanged(f)
 check(math.abs(f.mGold.w - (700 - 42) / 4) < 0.01 and f.list.content.w == 644, "layout follows new width")
+-- narrow window: totals go 2 x 2, text is capped to the tile, controls use short labels
+f:SetSize(380, 420)
+f.scripts.OnSizeChanged(f)
+local mw = (380 - 24 - 6) / 2
+check(math.abs(f.mGold.w - mw) < 0.01 and math.abs(f.mItems.label.w - (mw - 12)) < 0.01, "2 x 2 tiles with capped text")
+local _, _, _, x, y = f.mTotal:GetPointArgs()
+check(x == 0 and y == -86, "Total tile on the second row: " .. tostring(x) .. "," .. tostring(y))
+check(f.gWhere.text == "Where" and f.qBtn.text == "All", "short control labels when narrow")
+check(f.hdrHeight == 154, "header grows for two rows: " .. tostring(f.hdrHeight))
+f:SetSize(700, 620)
+f.scripts.OnSizeChanged(f)
+check(f.gWhere.text == "Where it dropped" and f.qBtn.text == "All qualities", "full labels when wide")
+local _, _, _, x2, y2 = f.mHour:GetPointArgs()
+check(y2 == -40 and x2 > 400, "4 tiles in one row when wide")
 f.grip.scripts.OnMouseDown(f.grip)
 check(f.sizing, "grip starts sizing")
 f.grip.scripts.OnMouseUp(f.grip)
@@ -290,7 +312,7 @@ check(f.w == 700 and f.h == 620, "saved size restored after relog")
 check(math.abs(f.bgAlpha - 0.1) < 0.001, "saved opacity restored after relog")
 check(gearBtn ~= nil, "gear button exists")
 SlashCmdList.FARMHAND("reset")
-check(f.w == 470 and f.h == 540 and ns.db.size == nil, "reset restores default size")
+check(f.w == 560 and f.h == 560 and ns.db.size == nil, "reset restores default size")
 
 -- next loot starts a fresh session
 fire("LOOT_OPENED")

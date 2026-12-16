@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.2
+
+- Text no longer spills out of the totals tiles in a small window. Below 560 pixels wide the tiles stack 2 x 2, and every label and value is capped to its tile.
+- The Group by, quality filter and footer buttons switch to short labels in a narrow window, so they don't overlap.
+- The default window is a little wider (560 x 560), so the four totals fit on one row.
+
 ## v0.1.1
 
 - The window can be resized and reshaped by dragging its bottom-right corner. Its contents re-fit as you drag.
