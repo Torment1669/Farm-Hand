@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1
+
+- The window can be resized and reshaped by dragging its bottom-right corner. Its contents re-fit as you drag.
+- Semi-transparent background (75% by default). Change it with the gear button in the title bar or `/farm opacity 10-100`. Only the background fades; text and icons stay solid.
+- Window size, position and opacity are remembered. `/farm reset` restores the default size and position.
+
 ## v0.1.0
 
 First build.

@@ -37,11 +37,19 @@ function methods:CreateTexture() return newObj("Texture") end
 function methods:GetFontString() local fs = rawget(self, "fs") or newObj("FontString"); rawset(self, "fs", fs); return fs end
 function methods:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
 function methods:SetTexture(t) self.texture = t end
+function methods:SetNormalTexture(t) self.normal = t end
 function methods:RegisterEvent(e) self.events[e] = true end
 function methods:AddLine(t) self.lines = self.lines or {}; table.insert(self.lines, t) end
 function methods:AddDoubleLine(a, b) self.lines = self.lines or {}; table.insert(self.lines, tostring(a) .. " || " .. tostring(b)) end
 function methods:SetOwner() self.lines = {} end
 function methods:SetHyperlink(l) self.lines = { l } end
+function methods:SetValue(v) self.value = v; if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v) end end
+function methods:GetValue() return self.value end
+function methods:GetFrameLevel() return 1 end
+function methods:GetHeight() return self.h end
+function methods:SetBackdropColor(r, g, b, a) self.bgAlpha = a end
+function methods:StartSizing() self.sizing = true end
+function methods:StopMovingOrSizing() self.sizing = false end
 
 function CreateFrame(kind, name, parent, template)
     local o = newObj(kind, name)
@@ -227,6 +235,25 @@ check(visible == 2, "quality filter leaves the orb in two zones, got " .. visibl
 ns.char.minQuality, ns.char.groupBy = 0, "item"
 ns.RefreshUI()
 
+-- window: semi-transparent by default, opacity slider and command, resizing
+check(math.abs(f.bgAlpha - 0.75) < 0.001, "default background opacity 75%: " .. tostring(f.bgAlpha))
+check(f.opText.text == "Background opacity: 75%", "opacity label")
+f.opSlider:SetValue(0.4)
+check(ns.db.opacity == 0.4 and math.abs(f.bgAlpha - 0.4) < 0.001, "slider changes opacity")
+SlashCmdList.FARMHAND("opacity 90")
+check(ns.db.opacity == 0.9 and math.abs(f.bgAlpha - 0.9) < 0.001 and f.opSlider.value == 0.9, "/farm opacity 90")
+SlashCmdList.FARMHAND("opacity 3")
+check(ns.db.opacity == 0.1, "opacity clamped to 10%")
+f:SetSize(700, 620)
+f.scripts.OnSizeChanged(f)
+check(math.abs(f.mGold.w - (700 - 42) / 4) < 0.01 and f.list.content.w == 644, "layout follows new width")
+f.grip.scripts.OnMouseDown(f.grip)
+check(f.sizing, "grip starts sizing")
+f.grip.scripts.OnMouseUp(f.grip)
+check(ns.db.size and ns.db.size[1] == 700 and ns.db.size[2] == 620, "size saved")
+local gearBtn
+for _, o in ipairs(allObjects) do if o.scripts.OnClick and o.normal == "Interface\\Buttons\\UI-OptionsButton" then gearBtn = o end end
+
 -- tooltip on a row lists where it dropped
 local row = f.list.rows[1]
 row.scripts.OnEnter(row)
@@ -254,6 +281,16 @@ f.backBtn.scripts.OnClick(f.backBtn)
 f.list.rows[1].scripts.OnClick(f.list.rows[1], "RightButton")
 acceptPopup("FARMHAND_DELETE")
 check(#ns.char.history == 0, "history entry deleted")
+
+-- size and opacity survive a relog; reset restores the default size
+ns = loadAddon()
+SlashCmdList.FARMHAND("")
+f = ns.frame
+check(f.w == 700 and f.h == 620, "saved size restored after relog")
+check(math.abs(f.bgAlpha - 0.1) < 0.001, "saved opacity restored after relog")
+check(gearBtn ~= nil, "gear button exists")
+SlashCmdList.FARMHAND("reset")
+check(f.w == 470 and f.h == 540 and ns.db.size == nil, "reset restores default size")
 
 -- next loot starts a fresh session
 fire("LOOT_OPENED")

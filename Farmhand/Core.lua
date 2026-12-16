@@ -11,7 +11,7 @@ ns.QUALITY_FILTERS = {
 }
 
 local CHAR_DEFAULTS = { current = nil, history = {}, groupBy = "item", minQuality = 0, tab = "current" }
-local ACCOUNT_DEFAULTS = { minimap = { angle = 220, hide = false }, point = nil }
+local ACCOUNT_DEFAULTS = { minimap = { angle = 220, hide = false }, point = nil, size = nil, opacity = 0.75 }
 
 local function applyDefaults(t, d)
     for k, v in pairs(d) do
@@ -190,14 +190,22 @@ SlashCmdList.FARMHAND = function(msg)
         ns.db.minimap.hide = not ns.db.minimap.hide
         if ns.UpdateMinimap then ns.UpdateMinimap() end
     elseif msg == "reset" then
-        ns.db.point = nil
-        if ns.frame then ns.frame:ClearAllPoints(); ns.frame:SetPoint("CENTER") end
+        ns.ResetWindow()
+        ns.Print("window size and position reset.")
+    elseif msg:match("^opacity") then
+        local n = tonumber(msg:match("(%d+)"))
+        if n then
+            ns.db.opacity = math.max(10, math.min(100, n)) / 100
+            if ns.ApplyOpacity then ns.ApplyOpacity() end
+        end
+        ns.Print(("background opacity %d%%"):format(math.floor((ns.db.opacity or 0.75) * 100 + 0.5)))
     else
         ns.Print("/farm - open or close the window")
         ns.Print("/farm end - end the session and save it to history")
         ns.Print("/farm pause - pause or resume recording")
         ns.Print("/farm minimap - show or hide the minimap button")
-        ns.Print("/farm reset - move the window back to the centre")
+        ns.Print("/farm opacity 10-100 - background opacity (also in the window's gear menu)")
+        ns.Print("/farm reset - reset the window's size and position")
     end
 end
 

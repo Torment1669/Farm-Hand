@@ -19,6 +19,7 @@ Each character has its own session and its own history.
 - **End session** asks for confirmation, then saves the session to **History**. Click a past session to see what dropped, or right-click it to delete it.
 - Group the list by **Item** or **Where it dropped**, and filter by quality.
 - Hover an item to see every place it dropped. Shift-click to link it in chat.
+- Drag the bottom-right corner to resize or reshape the window. The gear button sets how see-through the background is.
 
 | Command | What it does |
 |---|---|
@@ -26,7 +27,8 @@ Each character has its own session and its own history.
 | `/farm end` | End the session and save it to history |
 | `/farm pause` | Pause or resume recording |
 | `/farm minimap` | Show or hide the minimap button |
-| `/farm reset` | Move the window back to the centre |
+| `/farm opacity 10-100` | Background opacity, in percent |
+| `/farm reset` | Reset the window's size and position |
 
 ## Install (WowUp)
 
