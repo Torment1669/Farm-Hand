@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.4
+
+- Escape no longer closes the window. Close it with the X, `/farm`, the minimap button or the addon compartment.
+
 ## v0.1.3
 
 - **Start session** button (and `/farm start`) when no session is running, so the clock and gold per hour start before your first loot, for example when you begin travelling to a farm spot. Looting without starting still starts a session automatically.

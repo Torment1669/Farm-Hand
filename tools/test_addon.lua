@@ -225,6 +225,9 @@ check(s.logins == 2, "login counted: " .. tostring(s.logins))
 SlashCmdList.FARMHAND("")
 local f = ns.frame
 check(f and f:IsShown(), "window opens")
+local escCloses = false
+for _, n in ipairs(UISpecialFrames) do if n == "FarmhandFrame" then escCloses = true end end
+check(not escCloses, "Escape doesn't close the window")
 check(f.mTotal.value.text:find("73s"), "total metric shown: " .. f.mTotal.value.text)
 check(f.state.text:find("Recording"), "recording state")
 local visible = 0

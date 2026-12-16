@@ -407,7 +407,7 @@ local function Build()
     else
         f:SetPoint("CENTER")
     end
-    tinsert(UISpecialFrames, "FarmhandFrame")
+    -- deliberately not in UISpecialFrames: Escape doesn't close this window
 
     -- title bar
     f.titleBg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
