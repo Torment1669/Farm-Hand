@@ -129,6 +129,7 @@ local function CreateRow(content)
     r.bg:SetColorTexture(1, 1, 1, 0.06)
     r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     r:SetScript("OnEnter", function(self)
+        if self.kill then ns.KillTooltip(self, self.kill, self.killSession) return end
         if not self.item then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if self.item.link then GameTooltip:SetHyperlink(self.item.link) else GameTooltip:SetText(self.item.name) end
@@ -161,7 +162,7 @@ local function ListBuilder(list)
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 0, -(n - 1) * (ROW_H + 1))
         r:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-        r.item, r.onClick = nil, nil
+        r.item, r.onClick, r.kill, r.killSession = nil, nil, nil, nil
         r.header:SetText("")
         r.name:SetText(""); r.sub:SetText(""); r.count:SetText(""); r.value:SetText("")
         r.icon:Show(); r.bg:Hide()
@@ -222,11 +223,74 @@ local function sortedItems(s, minQ)
     return out
 end
 
+local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+
+local function pct(count, kills)
+    if kills <= 0 then return "" end
+    local r = count / kills
+    if r > 1 then return ("%.1f per kill"):format(r) end
+    return ("%.1f%%"):format(r * 100)
+end
+
+function ns.KillTooltip(owner, name, s)
+    local kills, gold, value, drops = ns.MobStats(s, name)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:SetText(name, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Killed", tostring(kills), 0.7, 0.7, 0.7, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Gold looted", ns.Money(gold), 0.7, 0.7, 0.7, 1, 1, 1)
+    GameTooltip:AddDoubleLine("Item vendor value", ns.Money(value), 0.7, 0.7, 0.7, 1, 1, 1)
+    if kills > 0 then
+        GameTooltip:AddDoubleLine("Per kill", ns.Money((gold + value) / kills), 0.7, 0.7, 0.7, 1, 0.82, 0)
+    end
+    local k = s.kills and s.kills[name]
+    if k then
+        for zone, n in pairs(k.zones) do GameTooltip:AddDoubleLine("  " .. zone, "x" .. n, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
+    end
+    if #drops > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Drops", 1, 0.82, 0)
+        for i, d in ipairs(drops) do
+            if i > 15 then
+                GameTooltip:AddLine(("  +%d more"):format(#drops - 15), 0.6, 0.6, 0.6)
+                break
+            end
+            local r, g, b = qualityColor(d.item.quality)
+            GameTooltip:AddDoubleLine(d.item.name, ("x%d  %s"):format(d.count, pct(d.count, kills)), r, g, b, 1, 1, 1)
+        end
+    end
+    GameTooltip:Show()
+end
+
+local function FillKillsList(b, s)
+    local names = {}
+    for name in pairs(s.kills or {}) do names[#names + 1] = name end
+    table.sort(names, function(a, c)
+        local na, nc = s.kills[a].n, s.kills[c].n
+        if na ~= nc then return na > nc end
+        return a < c
+    end)
+    for _, name in ipairs(names) do
+        local kills, gold, value = ns.MobStats(s, name)
+        local r = b.next()
+        r.kill, r.killSession = name, s
+        r.icon:SetTexture(SKULL)
+        r.name:SetText(name)
+        r.name:SetTextColor(1, 0.82, 0.6)
+        local zone, best = nil, 0
+        for z, n in pairs(s.kills[name].zones) do if n > best then zone, best = z, n end end
+        r.sub:SetText((zone or "") .. (kills > 0 and ("  -  " .. ns.Money((gold + value) / kills) .. " per kill") or ""))
+        r.count:SetText("x" .. kills)
+        r.value:SetText(ns.Money(gold + value))
+    end
+end
+
 local function FillSessionList(list, s)
     local b = ListBuilder(list)
     local minQ = ns.char.minQuality or 0
     local items = sortedItems(s, minQ)
-    if ns.char.groupBy == "where" then
+    if ns.char.groupBy == "kills" then
+        FillKillsList(b, s)
+    elseif ns.char.groupBy == "where" then
         local zones, order = {}, {}
         for _, item in ipairs(items) do
             for key, c in pairs(item.where) do
@@ -245,6 +309,18 @@ local function FillSessionList(list, s)
         for _, item in ipairs(items) do ItemRow(b, item, item.count, whereSummary(item)) end
     end
     return b.finish()
+end
+
+function ns.InfoLine(s)
+    local line = ("Started %s  -  %s played"):format(ns.Date(s.started), ns.Duration(s.played))
+    local kills = s.killCount or 0
+    if kills > 0 then
+        local _, _, total = ns.Totals(s)
+        line = line .. ("  -  %d kill%s, %s per kill"):format(kills, kills == 1 and "" or "s", ns.Money(total / kills))
+    else
+        line = line .. (" over %d login%s"):format(s.logins or 1, (s.logins or 1) == 1 and "" or "s")
+    end
+    return line
 end
 
 local function FillHistoryList(list)
@@ -329,6 +405,7 @@ local function Layout(f)
     f.gWhere:SetText(f.narrow and "Where" or "Where it dropped")
     f.gWhere:SetWidth(f.narrow and 64 or 120)
     f.gItem:SetWidth(f.narrow and 48 or 60)
+    f.gKills:SetWidth(f.narrow and 48 or 60)
     f.qBtn:SetWidth(f.narrow and 96 or 130)
     f.qBtn:SetText(qualityLabel())
     f.pauseBtn:SetWidth(f.narrow and 84 or 100)
@@ -498,6 +575,8 @@ local function Build()
     f.gItem:SetPoint("LEFT", gl, "RIGHT", 6, 0)
     f.gWhere = button(hdr, 120, "Where it dropped", function() ns.char.groupBy = "where"; ns.RefreshUI() end)
     f.gWhere:SetPoint("LEFT", f.gItem, "RIGHT", 2, 0)
+    f.gKills = button(hdr, 60, "Kills", function() ns.char.groupBy = "kills"; ns.RefreshUI() end)
+    f.gKills:SetPoint("LEFT", f.gWhere, "RIGHT", 2, 0)
     f.qBtn = button(hdr, 130, "", function()
         local list, cur, idx = ns.QUALITY_FILTERS, ns.char.minQuality or 0, 1
         for i, q in ipairs(list) do if q.value == cur then idx = i end end
@@ -579,18 +658,20 @@ local function ShowSession(f, s, readonly)
     else
         f.state:SetText("|cff33ff33Recording|r")
     end
-    f.info:SetText(("Started %s  -  %s played over %d login%s"):format(ns.Date(s.started), ns.Duration(s.played),
-        s.logins or 1, (s.logins or 1) == 1 and "" or "s"))
+    f.info:SetText(ns.InfoLine(s))
     f.mGold.value:SetText(ns.Money(gold))
     f.mItems.value:SetText(ns.Money(value))
     f.mTotal.value:SetText(ns.Money(total))
     f.mHour.value:SetText(ns.Money(per))
-    f.gItem:SetSelected(ns.char.groupBy ~= "where")
+    f.gItem:SetSelected(ns.char.groupBy ~= "where" and ns.char.groupBy ~= "kills")
     f.gWhere:SetSelected(ns.char.groupBy == "where")
+    f.gKills:SetSelected(ns.char.groupBy == "kills")
+    f.qBtn:SetShown(ns.char.groupBy ~= "kills")
     f.qBtn:SetText(qualityLabel())
     placeScroll(f, -52 - (f.hdrHeight or 116))
     local n = FillSessionList(f.list, s)
-    f.empty:SetText(n == 0 and "Nothing looted yet." or "")
+    local none = ns.char.groupBy == "kills" and "No kills counted yet." or "Nothing looted yet."
+    f.empty:SetText(n == 0 and none or "")
 end
 
 function ns.RefreshUI(timeOnly)
@@ -599,8 +680,7 @@ function ns.RefreshUI(timeOnly)
     if timeOnly and f.session == ns.char.current and f.session then
         local s = f.session
         local _, _, _, per = ns.Totals(s)
-        f.info:SetText(("Started %s  -  %s played over %d login%s"):format(ns.Date(s.started), ns.Duration(s.played),
-            s.logins or 1, (s.logins or 1) == 1 and "" or "s"))
+        f.info:SetText(ns.InfoLine(s))
         f.mHour.value:SetText(ns.Money(per))
         return
     end

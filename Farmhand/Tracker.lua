@@ -31,6 +31,7 @@ local function zoneName()
     if kind and kind ~= "none" and inst and inst ~= "" then return inst end
     return GetRealZoneText() or GetZoneText() or "Unknown"
 end
+ns.ZoneName = zoneName
 
 local function safeName(unit)
     if not UnitExists(unit) then return nil end
@@ -41,6 +42,11 @@ end
 
 -- Work out what the open loot window came from.
 local function lootSource()
+    -- corpses: count any we didn't see die, and name the loot after the mob
+    if ns.KillsFromLoot then
+        local name = ns.KillsFromLoot()
+        if name then return name end
+    end
     if UnitExists("target") and UnitIsDead("target") then
         local n = safeName("target")
         if n then return n end
@@ -105,6 +111,9 @@ function ns.RecordGold(copper)
     s.gold = s.gold + copper
     local zone = zoneName()
     s.zoneGold[zone] = (s.zoneGold[zone] or 0) + copper
+    local src = recentSource()
+    s.goldBySource = s.goldBySource or {}
+    s.goldBySource[src] = (s.goldBySource[src] or 0) + copper
     if ns.RequestRefresh then ns.RequestRefresh() end
 end
 
@@ -186,6 +195,7 @@ function ns.StartTracking()
             if ns.RequestRefresh then ns.RequestRefresh() end
         end
     end)
+    if ns.StartKillTracking then ns.StartKillTracking() end
     lastTick = GetTime()
     if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(1, tick) end
     ns._tick = tick -- for tests

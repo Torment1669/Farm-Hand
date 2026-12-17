@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Farmhand
-## Notes: Loot tracking that lasts across log-offs until you end the session yourself. Items, gold, vendor value, gold per hour and where it dropped, with a session history.
+## Notes: Loot tracking that lasts across log-offs until you end the session yourself. Items, gold, kills, vendor value, gold per hour, drop rates and where it dropped, with a session history.
 ## Author: Torment1669
 ## Version: @project-version@
 ## SavedVariables: FarmhandDB
@@ -12,5 +12,6 @@
 
 Core.lua
 Tracker.lua
+Kills.lua
 UI.lua
 Minimap.lua

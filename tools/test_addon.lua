@@ -46,7 +46,10 @@ end
 function methods:ClearAllPoints() self.pointArgs = nil end
 function methods:SetTexture(t) self.texture = t end
 function methods:SetNormalTexture(t) self.normal = t end
-function methods:RegisterEvent(e) self.events[e] = true end
+function methods:RegisterEvent(e)
+    if e == "COMBAT_LOG_EVENT_UNFILTERED" then error("restricted") end
+    self.events[e] = true
+end
 function methods:AddLine(t) self.lines = self.lines or {}; table.insert(self.lines, t) end
 function methods:AddDoubleLine(a, b) self.lines = self.lines or {}; table.insert(self.lines, tostring(a) .. " || " .. tostring(b)) end
 function methods:SetOwner() self.lines = {} end
@@ -89,10 +92,23 @@ LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
 local zone = "Eastern Plaguelands"
 function GetInstanceInfo() return zone, "none" end
 function GetRealZoneText() return zone end
-local target = nil
-function UnitExists(u) return u == "target" and target ~= nil end
-function UnitIsDead(u) return u == "target" and target ~= nil end
-function UnitName(u) return target end
+-- units: token -> { name, guid, dead, tapDenied, player, friendly, ctype }
+local units = {}
+local lootGUID = "Creature-0-1-2-3-4-100"
+local function setTarget(name, guid)
+    if not name then units.target = nil return end
+    units.target = { name = name, guid = guid, dead = true }
+    lootGUID = guid
+end
+function UnitExists(u) return units[u] ~= nil end
+function UnitIsDead(u) return units[u] and units[u].dead end
+function UnitName(u) return units[u] and units[u].name end
+function UnitGUID(u) return units[u] and units[u].guid end
+function UnitIsPlayer(u) return units[u] and units[u].player or false end
+function UnitPlayerControlled(u) return units[u] and units[u].player or false end
+function UnitCanAttack(_, u) return units[u] and not units[u].friendly end
+function UnitIsTapDenied(u) return units[u] and units[u].tapDenied or false end
+function UnitCreatureType(u) return units[u] and units[u].ctype or "Undead" end
 local afk = false
 function UnitIsAFK() return afk end
 local money = 50000
@@ -101,7 +117,9 @@ local lootSlots = {}
 function GetNumLootItems() return #lootSlots end
 function GetLootSlotLink(i) return lootSlots[i] and lootSlots[i].link end
 function GetLootSlotInfo(i) return "tex", "name", lootSlots[i] and lootSlots[i].count end
-function GetLootSourceInfo() return "Creature-0-1-2-3-4-5" end
+function GetLootSourceInfo() return lootGUID end
+-- a newer client: registering the combat log is refused
+CombatLogGetCurrentEventInfo = function() return 0, "PARTY_KILL" end
 function IsModifiedClick() return false end
 local secret = {}
 function issecretvalue(v) return secret[v] == true end
@@ -155,20 +173,57 @@ local ns = loadAddon()
 check(ns.char.current == nil, "no session before any loot")
 
 -- loot a mob: open window, gold, two items
-target = "Scourge Warrior"
+setTarget("Scourge Warrior", "Creature-0-1-2-3-4-101")
 lootSlots = { { link = link(14047), count = 3 }, { link = link(12811), count = 1 } }
 fire("LOOT_OPENED")
 money = money + 1234; fire("PLAYER_MONEY")
 fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. "x3.")
 fire("CHAT_MSG_LOOT", "You receive loot: " .. link(12811) .. ".")
 fire("LOOT_CLOSED")
-target = nil
+setTarget(nil)
 local s = ns.char.current
 check(s ~= nil, "session starts with first loot")
 check(s.gold == 1234, "gold looted recorded: " .. tostring(s and s.gold))
 check(s.items[14047] and s.items[14047].count == 3, "stack of 3 runecloth")
 check(s.items[14047].where["Eastern Plaguelands|Scourge Warrior"] == 3, "where = zone + mob")
 check(s.items[12811].count == 1, "righteous orb")
+
+check(s.killCount == 1 and s.kills["Scourge Warrior"].n == 1, "looted corpse counts as a kill")
+check(s.goldBySource["Scourge Warrior"] == 1234, "gold credited to the mob")
+
+-- kills seen as they happen: target, nameplates; dedupe with loot; exclusions
+check(ns.combatLog == false, "combat log refused on a newer client, unit watching used")
+units.nameplate3 = { name = "Scourge Warrior", guid = "Creature-0-1-2-3-4-201", dead = false }
+fire("UNIT_HEALTH", "nameplate3")
+check(s.killCount == 1, "alive mob not counted")
+units.nameplate3.dead = true
+fire("UNIT_HEALTH", "nameplate3")
+fire("UNIT_HEALTH", "nameplate3")
+fire("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+check(s.kills["Scourge Warrior"].n == 2 and s.killCount == 2, "nameplate death counted once")
+units.nameplate4 = { name = "Plaguebat", guid = "Creature-0-1-2-3-4-202", dead = true, tapDenied = true }
+fire("UNIT_HEALTH", "nameplate4")
+check(not s.kills["Plaguebat"], "mob tagged by someone else not counted")
+units.nameplate5 = { name = "Rat", guid = "Creature-0-1-2-3-4-203", dead = true, ctype = "Critter" }
+units.nameplate6 = { name = "Enemy Player", guid = "Player-1-2", dead = true, player = true }
+units.nameplate7 = { name = "Secret Mob", guid = "Creature-0-1-2-3-4-204", dead = "SECRET-DEAD" }
+secret["SECRET-DEAD"] = true
+units.party1 = { name = "Scourge Warrior", guid = "Creature-0-1-2-3-4-205", dead = true }
+for _, u in ipairs({ "nameplate5", "nameplate6", "nameplate7", "party1" }) do fire("UNIT_HEALTH", u) end
+check(s.killCount == 2, "critters, players, secret states and unwatched units not counted")
+units.mouseover = { name = "Scourge Warrior", guid = "Creature-0-1-2-3-4-206", dead = true }
+fire("UNIT_HEALTH", "mouseover")
+check(s.killCount == 3, "mouseover death counted")
+-- looting a corpse we already counted doesn't count again, and names the loot
+units.mouseover = nil
+lootGUID = "Creature-0-1-2-3-4-201"
+lootSlots = { { link = link(14047), count = 2 } }
+fire("LOOT_OPENED")
+fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. "x2.")
+fire("LOOT_CLOSED")
+check(s.killCount == 3, "loot from a counted kill doesn't double count")
+check(s.items[14047].where["Eastern Plaguelands|Scourge Warrior"] == 5, "loot named after the mob that died")
+now = now + 10
 
 -- money not from looting (e.g. quest reward / vendor) is ignored
 now = now + 10
@@ -177,11 +232,11 @@ check(s.gold == 1234, "non-loot money ignored")
 
 -- other players' loot messages are ignored
 fire("CHAT_MSG_LOOT", "Bob receives loot: " .. link(14047) .. ".")
-check(s.items[14047].count == 3, "other players' loot ignored")
+check(s.items[14047].count == 5, "other players' loot ignored")
 
 -- loot during a boss encounter: chat message is secret, use the loot window slot
 zone = "Stratholme"
-target = "Baron Rivendare"
+setTarget("Baron Rivendare", "Creature-0-1-2-3-4-102")
 lootSlots = { { link = link(12811), count = 2 } }
 fire("LOOT_OPENED")
 fire("LOOT_SLOT_CLEARED", 1)
@@ -206,12 +261,12 @@ check(math.abs(s.played - base - 7200) < 0.01, "AFK time not counted")
 ns.TogglePause()
 for _ = 1, 100 do tick(1) end
 fire("CHAT_MSG_LOOT", "You receive loot: " .. link(14047) .. ".")
-check(s.items[14047].count == 3 and math.abs(s.played - base - 7200) < 0.01, "pause stops loot and time")
+check(s.items[14047].count == 5 and math.abs(s.played - base - 7200) < 0.01, "pause stops loot and time")
 ns.TogglePause()
 
--- totals: gold 1234 + runecloth 3*25 + orb 3*2000 = 7309; per hour over ~2h
+-- totals: gold 1234 + runecloth 5*25 + orb 3*2000 = 7359; per hour over ~2h
 local gold, value, total, per = ns.Totals(s)
-check(gold == 1234 and value == 6075 and total == 7309, ("totals %d %d %d"):format(gold, value, total))
+check(gold == 1234 and value == 6125 and total == 7359, ("totals %d %d %d"):format(gold, value, total))
 check(per > 3600 and per < 3700, "gold per hour about 3650: " .. per)
 check(ns.SessionName(s) == "Stratholme farm", "auto name from best zone: " .. ns.SessionName(s))
 
@@ -278,6 +333,22 @@ f.grip.scripts.OnMouseUp(f.grip)
 check(ns.db.size and ns.db.size[1] == 700 and ns.db.size[2] == 620, "size saved")
 local gearBtn
 for _, o in ipairs(allObjects) do if o.scripts.OnClick and o.normal == "Interface\\Buttons\\UI-OptionsButton" then gearBtn = o end end
+
+-- kills view: one row per mob type, tooltip with per-kill value and drop rates
+check(f.info.text:find("4 kills"), "info line shows kills: " .. f.info.text)
+f.gKills.scripts.OnClick(f.gKills)
+check(f.list.rows[1].shown and f.list.rows[1].name.text == "Scourge Warrior" and f.list.rows[1].count.text == "x3",
+    "Scourge Warrior row with 3 kills")
+check(f.list.rows[2].shown and f.list.rows[2].name.text == "Baron Rivendare", "Baron row")
+check(not f.list.rows[3] or not f.list.rows[3].shown, "only mob types that died")
+check(not f.qBtn.shown, "quality filter hidden in kills view")
+f.list.rows[1].scripts.OnEnter(f.list.rows[1])
+local kt = table.concat(GameTooltip.lines, "\n")
+check(kt:find("Killed || 3", 1, true) and kt:find("Runecloth || x5  1.7 per kill", 1, true) and kt:find("Righteous Orb || x1  33.3%", 1, true),
+    "kill tooltip with drop rates:\n" .. kt)
+local kills, kgold, kval = ns.MobStats(s, "Scourge Warrior")
+check(kills == 3 and kgold == 1234 and kval == 5 * 25 + 2000, "mob stats")
+f.gItem.scripts.OnClick(f.gItem)
 
 -- tooltip on a row lists where it dropped
 local row = f.list.rows[1]

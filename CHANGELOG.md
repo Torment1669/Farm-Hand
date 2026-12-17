@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.0
+
+- **Kill tracking.** Counts mobs that you or your group tagged and killed: ones you see die (target, focus, mouseover and enemy nameplates) plus any corpse you loot. Each mob is counted once.
+- New **Kills** view (Group by: Kills): kills per mob type, where you killed them, and gold per kill.
+- Hover a mob for its drops and drop rates, e.g. "Righteous Orb x9, 6.4%", or "Runecloth x210, 1.5 per kill" for stacks.
+- The session line shows total kills and gold per kill. Gold from corpses is credited to the mob that dropped it.
+- Uses the combat log where the game client allows it. Newer clients block addons from it, so Farmhand watches units instead.
+
 ## v0.1.4
 
 - Escape no longer closes the window. Close it with the X, `/farm`, the minimap button or the addon compartment.
